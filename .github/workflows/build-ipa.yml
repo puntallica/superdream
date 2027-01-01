@@ -1,0 +1,67 @@
+name: Build IPA
+on:
+  push:
+    branches:
+      - build-ipa
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 27
+        run: |
+          set -eu
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Prepare device build
+        run: |
+          set -eu
+          command -v cmake || brew install cmake
+          command -v xcodegen || brew install xcodegen
+          xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+          env -u CI ./setup phone
+
+      - name: Build unsigned IPA
+        run: |
+          set -eu
+          xcodebuild \
+            -project ios/superdream.xcodeproj \
+            -scheme superdream \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DD" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          APP_PATH="$RUNNER_TEMP/DD/Build/Products/Release-iphoneos/superdream.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -r -y "$GITHUB_WORKSPACE/superdream.ipa" Payload)
+          ls -lh "$GITHUB_WORKSPACE/superdream.ipa"
+          shasum -a 256 "$GITHUB_WORKSPACE/superdream.ipa"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: superdream-ipa
+          path: superdream.ipa
+          if-no-files-found: error
