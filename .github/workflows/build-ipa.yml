@@ -76,31 +76,39 @@ jobs:
           # Help Xcode 26 Swift type-checker on CAGradientLayer.colors ([Any]?) map expressions.
           deck = Path("ios/Console/Library/DeckShell.swift")
           deck_text = deck.read_text()
-          old_deck = """    housing.colors = [0x24163c, 0x462771, 0x241642, 0x190e2d].map { value in
-      UIColor(
-        red: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,
-        blue: CGFloat(value & 255) / 255, alpha: 1
-      ).cgColor
-    }"""
-          new_deck = """    let shellRGB: [Int] = [0x24163c, 0x462771, 0x241642, 0x190e2d]
-    housing.colors = shellRGB.map { (value: Int) -> CGColor in
-      UIColor(
-        red: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,
-        blue: CGFloat(value & 255) / 255, alpha: 1
-      ).cgColor
-    }"""
+          old_deck = (
+              "    housing.colors = [0x24163c, 0x462771, 0x241642, 0x190e2d].map { value in\n"
+              "      UIColor(\n"
+              "        red: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,\n"
+              "        blue: CGFloat(value & 255) / 255, alpha: 1\n"
+              "      ).cgColor\n"
+              "    }"
+          )
+          new_deck = (
+              "    let shellRGB: [Int] = [0x24163c, 0x462771, 0x241642, 0x190e2d]\n"
+              "    housing.colors = shellRGB.map { (value: Int) -> CGColor in\n"
+              "      UIColor(\n"
+              "        red: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,\n"
+              "        blue: CGFloat(value & 255) / 255, alpha: 1\n"
+              "      ).cgColor\n"
+              "    }"
+          )
           assert old_deck in deck_text, "Expected housing.colors block in DeckShell.swift"
           deck.write_text(deck_text.replace(old_deck, new_deck, 1))
 
           poison = Path("ios/Packages/Emerald/Sources/PoisonWalk.swift")
           poison_text = poison.read_text()
-          old_poison = """    ink.colors = [0.035, 0.08, 0.21].map {
-      CGColor(srgbRed: 0.48, green: 0.15, blue: 0.49, alpha: $0)
-    }"""
-          new_poison = """    let inkAlphas: [CGFloat] = [0.035, 0.08, 0.21]
-    ink.colors = inkAlphas.map { (alpha: CGFloat) -> CGColor in
-      CGColor(srgbRed: 0.48, green: 0.15, blue: 0.49, alpha: alpha)
-    }"""
+          old_poison = (
+              "    ink.colors = [0.035, 0.08, 0.21].map {\n"
+              "      CGColor(srgbRed: 0.48, green: 0.15, blue: 0.49, alpha: $0)\n"
+              "    }"
+          )
+          new_poison = (
+              "    let inkAlphas: [CGFloat] = [0.035, 0.08, 0.21]\n"
+              "    ink.colors = inkAlphas.map { (alpha: CGFloat) -> CGColor in\n"
+              "      CGColor(srgbRed: 0.48, green: 0.15, blue: 0.49, alpha: alpha)\n"
+              "    }"
+          )
           if old_poison in poison_text:
               poison.write_text(poison_text.replace(old_poison, new_poison, 1))
           print("Applied Swift type-checker annotations.")
