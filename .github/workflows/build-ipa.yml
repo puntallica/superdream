@@ -10,22 +10,69 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: xcode-27
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
-      - name: Select Xcode 27
+      - name: Check Xcode and SDK
         run: |
           set -eu
-          if [ -d /Applications/Xcode_27.2.app ]; then
-            echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app" >> "$GITHUB_ENV"
-            export DEVELOPER_DIR=/Applications/Xcode_27.2.app
-          fi
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK: $SDK_VER"
+          echo "IOS_SDK_VERSION=$SDK_VER" >> "$GITHUB_ENV"
+
+      - name: Compatibility shim for Xcode 26 SDK (foldable hinge APIs)
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          ver = tuple(int(x) for x in os.environ["IOS_SDK_VERSION"].split(".")[:2])
+          if ver >= (27, 1):
+              print("SDK >= 27.1; no compatibility shim needed.")
+              raise SystemExit(0)
+
+          targets = [
+              "ios/Console/Library/HoloShelf.swift",
+              "ios/Console/Library/Library.swift",
+              "ios/Console/Enhancements.swift",
+              "ios/Platform/Host/Player.swift",
+              "ios/Packages/Emerald/Sources/App.swift",
+          ]
+          patterns = [
+              re.compile(
+                  r"[ \t]*if #available\(iOS 27\.1, \*\) \{\n"
+                  r"[ \t]*view\.addInteraction\(UIHingeInteraction \{ \[weak self\] _, _ in self\?\.view\.setNeedsLayout\(\) \}\)\n"
+                  r"[ \t]*\}\n"
+              ),
+              re.compile(
+                  r"[ \t]*if #available\(iOS 27\.1, \*\) \{\n"
+                  r"[ \t]*let fold = view\.reservedRegions\(kind: \.division\)\.first\.map \{ view\.convert\(\$0\.frame, to: nil\) \}\n"
+                  r"[ \t]*if rootView\.layout\.fold != fold \{ rootView\.layout\.fold = fold \}\n"
+                  r"[ \t]*\}\n"
+              ),
+              re.compile(
+                  r"[ \t]*if #available\(iOS 27\.1, \*\) \{ (?:hinge|division) = (?:view\.)?reservedRegions\(kind: \.division\)\.first\?\.frame \}\n"
+              ),
+          ]
+          total = 0
+          for rel in targets:
+              p = Path(rel)
+              text = p.read_text()
+              new_text = text
+              for pat in patterns:
+                  new_text, n = pat.subn("", new_text)
+                  total += n
+              assert "iOS 27.1" not in new_text, f"Unhandled iOS 27.1 reference in {rel}"
+              p.write_text(new_text)
+          print(f"Removed {total} iOS 27.1 foldable-hinge blocks for Xcode 26 SDK compatibility.")
+          assert total == 8, f"Expected 8 replacements, got {total}"
+          PY
 
       - name: Prepare device build
         run: |
