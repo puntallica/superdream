@@ -25,7 +25,7 @@ jobs:
           echo "iOS SDK: $SDK_VER"
           echo "IOS_SDK_VERSION=$SDK_VER" >> "$GITHUB_ENV"
 
-      - name: Compatibility shim for Xcode 26 SDK (foldable hinge APIs)
+      - name: Compatibility shim for Xcode 26 SDK
         run: |
           set -eu
           python3 - <<'PY'
@@ -70,15 +70,57 @@ jobs:
                   total += n
               assert "iOS 27.1" not in new_text, f"Unhandled iOS 27.1 reference in {rel}"
               p.write_text(new_text)
-          print(f"Removed {total} iOS 27.1 foldable-hinge blocks for Xcode 26 SDK compatibility.")
+          print(f"Removed {total} iOS 27.1 foldable-hinge blocks.")
           assert total == 8, f"Expected 8 replacements, got {total}"
+
+          # Help Xcode 26 Swift type-checker on CAGradientLayer.colors ([Any]?) map expressions.
+          deck = Path("ios/Console/Library/DeckShell.swift")
+          deck_text = deck.read_text()
+          old_deck = """    housing.colors = [0x24163c, 0x462771, 0x241642, 0x190e2d].map { value in
+      UIColor(
+        red: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,
+        blue: CGFloat(value & 255) / 255, alpha: 1
+      ).cgColor
+    }"""
+          new_deck = """    let shellRGB: [Int] = [0x24163c, 0x462771, 0x241642, 0x190e2d]
+    housing.colors = shellRGB.map { (value: Int) -> CGColor in
+      UIColor(
+        red: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,
+        blue: CGFloat(value & 255) / 255, alpha: 1
+      ).cgColor
+    }"""
+          assert old_deck in deck_text, "Expected housing.colors block in DeckShell.swift"
+          deck.write_text(deck_text.replace(old_deck, new_deck, 1))
+
+          poison = Path("ios/Packages/Emerald/Sources/PoisonWalk.swift")
+          poison_text = poison.read_text()
+          old_poison = """    ink.colors = [0.035, 0.08, 0.21].map {
+      CGColor(srgbRed: 0.48, green: 0.15, blue: 0.49, alpha: $0)
+    }"""
+          new_poison = """    let inkAlphas: [CGFloat] = [0.035, 0.08, 0.21]
+    ink.colors = inkAlphas.map { (alpha: CGFloat) -> CGColor in
+      CGColor(srgbRed: 0.48, green: 0.15, blue: 0.49, alpha: alpha)
+    }"""
+          if old_poison in poison_text:
+              poison.write_text(poison_text.replace(old_poison, new_poison, 1))
+          print("Applied Swift type-checker annotations.")
           PY
 
       - name: Prepare device build
         run: |
           set -eu
           command -v cmake || brew install cmake
-          command -v xcodegen || brew install xcodegen
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/xcodegen"
+            curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip" -o "$RUNNER_TEMP/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+            if [ -x "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" ] && "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" --version; then
+              export PATH="$RUNNER_TEMP/xcodegen/xcodegen/bin:$PATH"
+              echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+            else
+              brew install xcodegen
+            fi
+          fi
           xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
           env -u CI ./setup phone
 
