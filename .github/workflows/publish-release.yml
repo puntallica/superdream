@@ -1,0 +1,43 @@
+name: Publish IPA Release
+on:
+  push:
+    branches:
+      - publish-release
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download built IPA artifact and create Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh run download 53167597075 -R "${{ github.repository }}" -n superdream-ipa -D /tmp/ipa
+          ls -lh /tmp/ipa/superdream.ipa
+          sha256sum /tmp/ipa/superdream.ipa
+          cat <<'EOF' > /tmp/release-notes.md
+          Unsigned iOS `arm64` IPA compiled from [achimala/superdream](https://github.com/achimala/superdream) (upstream commit `75a489d`) via GitHub Actions (`macos-26-intel`, Xcode 26.6) for personal sideloading.
+
+          ### File
+          - **Asset:** `superdream.ipa` (37 MB, unsigned)
+          - **SHA-256:** `05e114fd2d684e486f41f4eece711b6d90024721dda9c0d3ddfaf976b14dbbcb`
+          - **Minimum iOS:** 18.0 (`arm64`, `iphoneos`)
+          - **Build run:** https://github.com/puntallica/superdream/actions/runs/53167597075
+
+          ### Notes
+          - Built with `.github/scripts/xcode26_compat.py` (omits the 8 optional iOS 27.1 foldable-hinge checks and splits Swift expressions for the Xcode 26 type-checker).
+          - Install with AltStore, SideStore, Sideloadly, TrollStore, or LiveContainer.
+          - Upstream source, licenses, and third-party dependency notices (mGBA, inih, blip_buf, Draco) are in `LICENSE`, `DEPENDENCY_NOTICES.md`, and `THIRD_PARTY_NOTICES.md`.
+          EOF
+          gh release create v0.1.0-ipa /tmp/ipa/superdream.ipa \
+            -R "${{ github.repository }}" \
+            --target build-ipa \
+            --title "superdream v0.1.0 (Unsigned IPA)" \
+            --notes-file /tmp/release-notes.md
